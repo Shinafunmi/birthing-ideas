@@ -1,7 +1,9 @@
 import ImageKit from '@imagekit/nodejs';
 import Connection from '../models/Connection.js';
 import User from '../models/User.js';
+import Post from '../models/Post.js';
 import fs from 'fs'
+import { inngest } from '../inngest/index.js';
 
 // get users data using userId
 
@@ -230,6 +232,23 @@ export const sendFriendRequest = async (req, res) => {
             });
         }
 
+        if (!userId || !id) {
+            return res.json({
+                success: false,
+                message: 'Invalid request data'
+            });
+        }
+
+       const newConnection = await Connection.create({
+            from: userId,
+            to: id
+        });
+
+        await inngest.send({
+            name: "app/connection-request",
+            data: { connectionId: newConnection._id }
+        });
+
         // Check if user is sending a request to themselves
         if (userId === id) {
             return res.json({
@@ -398,3 +417,30 @@ export const acceptConnectionRequest = async (req, res) => {
     }
 }
 
+// get user profile
+export const getUserProfile = async (req, res) => {
+    try {
+        const { userId } = req.auth();
+        const { id } = req.params;
+
+        const user = await User.findById(id).select('-password');
+
+        if (!user) {
+            return res.json({
+                success: false,
+                message: "User not found"
+            });
+        }
+        const posts = await Post.find({ user: id }).sort({ createdAt: -1 });
+
+        res.json({
+            success: true,
+            user,
+            posts
+        });
+
+    } catch (error) {
+        console.log(error);
+        res.json({ success: false, message: error.message });
+    }
+};

@@ -2,6 +2,7 @@ import { Inngest } from "inngest";
 import User from "../models/User.js";
 import Connection from "../models/Connection.js";
 import sendEmail  from "../configs/nodeMailer.js";
+import Story from "../models/Story.js";
 
 // Create a client to send and receive events
 export const inngest = new Inngest({ 
@@ -134,10 +135,32 @@ const sendConnectionRequest = inngest.createFunction(
     }
 );
 
+// inngest function to delete story after 24 hours of creation
+const deleteStoryAfter24Hours = inngest.createFunction(
+    {
+        id: "delete-story-after-24-hours",
+        triggers: {
+            event: "app/story.created"
+        }
+    },
+    async ({ event, step }) => {
+        const { storyId } = event.data;
+
+        const in24Hours = new Date(Date.now() + 24 * 60 * 60 * 1000);
+        await step.sleepUntil(in24Hours);
+
+        await step.run("Delete Story", async () => {
+            await Story.findByIdAndDelete(storyId);
+            return { message: "Story deleted successfully" };
+        });
+    }
+);
+
 // Create an empty array where we'll export future Inngest functions
 export const functions = [
     syncUserCreation,
     syncUserUpdation,
     syncUserDeletion,
-    sendConnectionRequest
+    sendConnectionRequest,
+    deleteStoryAfter24Hours
 ];
