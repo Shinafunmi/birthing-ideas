@@ -1,6 +1,5 @@
-
 import Post from '../models/Post.js';
-import ImageKit  from '../configs/imagekit.js';
+import ImageKit  from '../configs/imageKit.js';
 // import User from '../models/User.js';
 
 // add post

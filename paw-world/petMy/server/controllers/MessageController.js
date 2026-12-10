@@ -1,5 +1,5 @@
 import fs from "fs";
-import ImageKit from "../configs/imagekit.js";
+import ImageKit from "../configs/imageKit.js";
 import Message from "../models/Message.js";
 import User from "../models/User.js";
 

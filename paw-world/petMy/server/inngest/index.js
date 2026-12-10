@@ -222,9 +222,9 @@ const sendNotificationOfUnseenMessage = inngest.createFunction(
                     `You have ${data.count} unread message(s)`,
                     `Hello ${data.recipient.full_name || "User"},
 
-     You have ${data.count} unread message(s) waiting for you.
+                    You have ${data.count} unread message(s) waiting for you.
 
-        Log in to your account to view your messages.`
+                    Log in to your account to view your messages.`
                 );
 
             });

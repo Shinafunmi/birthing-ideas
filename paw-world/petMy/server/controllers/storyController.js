@@ -1,6 +1,6 @@
 import fs from "fs";
 import Story from "../models/Story.js";
-import ImageKit  from "../configs/imagekit.js";
+import ImageKit from "../configs/imageKit.js";
 import { inngest } from "../inngest/index.js";
 import User from "../models/User.js";
 
