@@ -1,17 +1,16 @@
-import fs from "fs/promises";
+import fs from "fs";
 import Story from "../models/Story.js";
-import ImageKit from "../config/imagekit.js";
-import { inngest } from "../inngest/client.js";
+import ImageKit  from "../configs/imagekit.js";
+import { inngest } from "../inngest/index.js";
 import User from "../models/User.js";
 
 export const addStory = async (req, res) => {
-  const postFiles = req.files || [];
-
   try {
     const { userId } = req.auth();
     const { content, post_type, background_color } = req.body;
+    const postFiles = req.files || [];
 
-    // 1. Reject completely empty stories early
+    // Reject if both content and postFiles are empty stories
     if (!content?.trim() && postFiles.length === 0) {
       return res.status(400).json({
         success: false,
@@ -19,24 +18,20 @@ export const addStory = async (req, res) => {
       });
     }
 
-    // 2. Upload all media files to ImageKit in parallel
-    let mediaUrls = [];
-    if (postFiles.length > 0) {
-      const uploadPromises = postFiles.map(async (postFile) => {
-        const fileBuffer = await fs.readFile(postFile.path);
+    // Read from disk (postfile.path) and upload to ImageKit
+    const mediaUrls = await Promise.all(
+      postFiles.map(async (postFile) => {
         const response = await ImageKit.upload({
-          file: fileBuffer,
+          file: postFile.buffer,
           fileName: postFile.originalname,
           folder: "/stories",
         });
         return response.url;
-      });
+      })
+    );
 
-      mediaUrls = await Promise.all(uploadPromises);
-    }
-
-    // 3. Save story to MongoDB FIRST
-    const story = new Story({
+    // Create the story and save to MongoDB First, then send the event to Inngest
+    const story = await Story.create({
       user: userId,
       content: content?.trim(),
       post_type,
@@ -44,9 +39,7 @@ export const addStory = async (req, res) => {
       media_url: mediaUrls,
     });
 
-    await story.save();
-
-    // 4. Schedule 24h auto-deletion in Inngest
+    // schedule 24-hour deletion of the story using Inngest
     await inngest.send({
       name: "app/story-created",
       data: { storyId: story._id.toString() },
@@ -60,31 +53,46 @@ export const addStory = async (req, res) => {
       message: "Failed to create story",
     });
   } finally {
-    // 5. Always delete temporary Multer files from disk (whether upload succeeded or failed)
-    await Promise.allSettled(
-      postFiles.map((file) => fs.unlink(file.path))
-    );
+    // delete temp files from disk after upload to ImageKit
+    await Promise.allSettled(postFiles.map((file) => fs.unlink(file.path)));
+  }
+}
+
+// Get user stories
+export const getUserStories = async (req, res) => {
+  try {
+    const { userId } = req.auth();
+    const user = await User.findById(userId).select("connections following");
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User not found" });
+    }
+
+    // Deduplicate IDs using Set
+    const userIds = [
+      ...new Set([
+        userId,
+        ...user.connections.map((id) => id.toString()),
+        ...user.following.map((id) => id.toString()),
+      ]),
+    ];
+
+    // Only fetch stories created within the last 24 hours
+    const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+    const stories = await Story.find({
+      user: { $in: userIds },
+      createdAt: { $gte: twentyFourHoursAgo },
+    })
+      .populate("user", "username profile_picture")
+      .sort({ createdAt: -1 });
+
+    return res.status(200).json({ success: true, stories });
+  } catch (error) {
+    console.error("Error fetching user stories:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch user stories",
+    });
   }
 };
-
-
-// get user stories
-export const getUserStories = async (req, res) => {
-    try {
-        const { userId } = req.auth();
-        const user = await User.findById(userId);
-        if (!user) {
-            return res.status(404).json({ success: false, message: 'User not found' });
-        }
-
-        const userIds = [userId, ...user.connections.map(connection => connection.toString()), ...user.following.map(following => following.toString())];
-
-        const stories = await Story.find({
-             user: { $in: userIds } }).populate("user").sort({ createdAt: -1 });
-
-        res.status(200).json({ success: true, stories });
-    } catch (error) {
-        console.error('Error fetching user stories:', error);
-        res.status(500).json({ success: false, message: 'Failed to fetch user stories' });
-    }
-}

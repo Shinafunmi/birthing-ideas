@@ -3,6 +3,7 @@ import User from "../models/User.js";
 import Connection from "../models/Connection.js";
 import sendEmail  from "../configs/nodeMailer.js";
 import Story from "../models/Story.js";
+import Message from "../models/Message.js";
 
 // Create a client to send and receive events
 export const inngest = new Inngest({ 
@@ -156,11 +157,95 @@ const deleteStoryAfter24Hours = inngest.createFunction(
     }
 );
 
+// inngest function to send notification of unseen message after 24 hours of creation
+ 
+const sendNotificationOfUnseenMessage = inngest.createFunction(
+    {
+        id: "send-notification-of-unseen-messages",
+        triggers: [
+            { event: "app/notification.send" },
+            { cron: "0 9 * * *", tz: "America/New_York" }
+        ],
+    },
+
+    async ({ event, step }) => {
+
+        // 1. Fetch all unseen messages and group them by recipient
+        const unseenMessagesByRecipient = await step.run(
+            "fetch-unseen-messages",
+            async () => {
+
+                const messages = await Message.find({ seen: false })
+                    .select("recipient")
+                    .populate("recipient", "email full_name")
+                    .lean();
+
+                const groupedMessages = {};
+
+                for (const message of messages) {
+                    const recipient = message.recipient;
+
+                    // Skip messages whose recipient no longer exists
+                    if (!recipient || !recipient.email) continue;
+
+                    const recipientId = recipient._id.toString();
+
+                    if (!groupedMessages[recipientId]) {
+                        groupedMessages[recipientId] = {
+                            recipient,
+                            count: 0
+                        };
+                    }
+
+                    groupedMessages[recipientId].count++;
+                }
+
+                return groupedMessages;
+            }
+        );
+
+        // 2. Get all recipients
+        const recipients = Object.entries(unseenMessagesByRecipient);
+
+        // 3. Stop if there are no unseen messages
+        if (recipients.length === 0) {
+            return { notifiedUsers: 0 };
+        }
+
+        // 4. Send an email to each recipient
+        for (const [recipientId, data] of recipients) {
+
+            await step.run(`notify-user-${recipientId}`, async () => {
+
+                await sendEmail(
+                    data.recipient.email,
+                    `You have ${data.count} unread message(s)`,
+                    `Hello ${data.recipient.full_name || "User"},
+
+     You have ${data.count} unread message(s) waiting for you.
+
+        Log in to your account to view your messages.`
+                );
+
+            });
+        }
+
+        // 5. Return the number of users notified
+        return {
+            notifiedUsers: recipients.length
+        };
+    }
+);
+
+
+    
+
 // Create an empty array where we'll export future Inngest functions
 export const functions = [
     syncUserCreation,
     syncUserUpdation,
     syncUserDeletion,
     sendConnectionRequest,
-    deleteStoryAfter24Hours
+    deleteStoryAfter24Hours,
+    sendNotificationOfUnseenMessage
 ];
