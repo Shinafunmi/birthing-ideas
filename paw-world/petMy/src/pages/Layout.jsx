@@ -1,14 +1,14 @@
 import React, { useState } from 'react'
 import { Outlet } from 'react-router-dom'
 import { useUser } from '@clerk/clerk-react'
-import Loading from '../components/Loading'
 import { dummyUserData } from '../assets/assets'
+import Loading from '../components/Loading'
 import { Menu, X } from 'lucide-react'
 import Sidebar from '../components/Sidebar'
+import { useSelector } from 'react-redux'
 
 const Layout = () => {
-  // const user = dummyUserData
-  const { user, isLoaded } = useUser()
+  const user = useSelector((state) => state.user?.currentUser) ?? dummyUserData; 
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
   // const handleLogout = async () => {

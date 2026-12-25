@@ -2,6 +2,8 @@ import React, { useState } from 'react'
 import { dummyUserData } from '../assets/assets'
 import { Image } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { useSelector } from 'react-redux'
+import { useAuth } from '@clerk/clerk-react'
 
 const CreatePost = () => {
 
@@ -9,10 +11,54 @@ const CreatePost = () => {
   const [images, setImages] = useState([])
   const [loading, setLoading] = useState(false)
 
-  const user = dummyUserData;
+  const user = useSelector((state) => state.user?.currentUser) ?? dummyUserData;
+
+  const { getToken } = useAuth() // Assuming you have a function to get the token
 
   const handleSubmit = async () => {
-    
+    if(!images.length && !content.trim()) {
+      toast.error('Please add some content or images to create a post.');
+      return;
+    }
+    setLoading(true);
+    const postType = images.length ? 'image' : 'text';
+
+    try {
+      const token = await getToken();
+      
+      const formData = new FormData();
+      formData.append('content', content);
+      formData.append('postType', postType);
+      images.map((image, index) => formData.append(`images[${index}]`, image));
+
+      const response = await fetch('/api/posts/create', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        body: formData,
+      });
+      if (!response.ok) {
+        const rawText = await response.text();
+        console.error(`HTTP ${response.status} from /api/posts/create:`, rawText);
+        toast.error(`Server error (${response.status})`);
+        return;
+      }
+      const data = await response.json();
+      if (data.success) {
+        toast.success('Post created successfully!');
+        navigate('/'); // Navigate to home or posts page after successful creation
+        setContent('');
+        setImages([]);
+      } else {
+        console.log('data.message:', data.message);
+        toast.error(data.message || 'Failed to create post.');
+      }
+    } catch (error) {
+      toast.error('An error occurred while creating the post.');
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (

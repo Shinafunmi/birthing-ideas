@@ -6,23 +6,63 @@ import UserProfileInfo from '../components/UserProfileInfo'
 import PostCard from '../components/PostCard'
 import moment from 'moment'
 import ProfileModel from '../components/ProfileModel'
+import { useAuth } from '@clerk/clerk-react'
+import { toast } from 'react-hot-toast'
+import { useSelector } from 'react-redux'
 
 const Profile = () => {
+
+
+  const currentUser = useSelector((state) => state.user?.currentUser) ?? dummyUserData;
+
+  const { getToken } = useAuth() // Assuming you have a function to get the token
   const { profileId } = useParams()
   const [user, setUser] = useState(null)
   const [posts, setPosts] = useState([])
   const [activeTab, setActiveTab] = useState('posts')
   const [showEdit, setShowEdit] = useState(false)
 
-  const fetchUser = async () => {
-    setUser(dummyUserData)
-    setPosts(dummyPostsData)
+  const fetchUser = async (profileId) => {
+    try {
+      const token = await getToken();
+
+      const response = await fetch(`/api/user/data/${profileId}`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      if (!response.ok) {
+        const rawText = await response.text();
+        console.error(`HTTP ${response.status} from /api/user/data/${profileId}:`, rawText);
+        toast.error(`Server error (${response.status})`);
+        return;
+      }
+
+      const userData = await response.json();
+
+      if (userData.success) {
+        setUser(userData.profile);
+        setPosts(userData.posts || []);
+      } else {
+        toast.error(userData.message || 'Failed to fetch user data');
+      }
+    } catch (error) {
+      // console.error('Error fetching user data:', error); 
+      // toast.error('An error occurred while fetching user data');
+      toast.error('An error occurred while fetching user data');
+    }
   }
 
   useEffect(() => {
-    fetchUser()
-  }, [])
+    if (profileId) {
+      fetchUser(profileId)
+    } else {
+      fetchUser(currentUser._id) // Fetch current user data if no profileId is provided
+    }
+  }, [profileId, currentUser])
 
+  
   return user ? (
     <div className='relative h-full overflow-y-scroll bg-gray-50 p-6'>
       <div className='max-w-3xl mx-auto'>
